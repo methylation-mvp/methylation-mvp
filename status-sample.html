@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Request status sample</title>
+<style>
+
+/* Layout: one column. First the way of a request as a board of six columns, every open request in its place;
+   then the requests that wait on someone as ledger rows (days, who asks, what to do), grouped by who must act;
+   then the record of what was sent or closed, and the freezes, as tables.
+   Colour says who a request waits on: amber the data manager, blue the approver, green nobody, red a withdrawn freeze. */
+:root { --paper: #f1f4f6; --card: #ffffff; --ink: #13212b; --muted: #55666f; --rule: #d3dbe0; --accent: #0d6170; --code: #edf1f3;
+        --act: #7d4a00; --act-bg: #fbecd0; --act-line: #d99a2b; --wait: #1b559b; --wait-bg: #e0ecfb; --wait-line: #5f95d6;
+        --done: #256537; --done-bg: #e0f1e4; --done-line: #6fb384; --stop: #9d211a; --stop-bg: #fbe3e1; --stop-line: #d9675f;
+        --idle: #55666f; --idle-bg: #e6ebee;
+        --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+        --paper: #0f171b; --card: #162127; --ink: #e3ebee; --muted: #9aabb3; --rule: #2b3940; --accent: #5ec3cc; --code: #0f191e;
+        --act: #f0b95a; --act-bg: #3a2c10; --act-line: #a87a25; --wait: #8bbcf2; --wait-bg: #152b45; --wait-line: #3f6ea8;
+        --done: #86cf9a; --done-bg: #163121; --done-line: #3f8454; --stop: #f19a93; --stop-bg: #411a17; --stop-line: #a8504a;
+        --idle: #9aabb3; --idle-bg: #222e34; color-scheme: dark } }
+:root[data-theme="dark"] {
+        --paper: #0f171b; --card: #162127; --ink: #e3ebee; --muted: #9aabb3; --rule: #2b3940; --accent: #5ec3cc; --code: #0f191e;
+        --act: #f0b95a; --act-bg: #3a2c10; --act-line: #a87a25; --wait: #8bbcf2; --wait-bg: #152b45; --wait-line: #3f6ea8;
+        --done: #86cf9a; --done-bg: #163121; --done-line: #3f8454; --stop: #f19a93; --stop-bg: #411a17; --stop-line: #a8504a;
+        --idle: #9aabb3; --idle-bg: #222e34; color-scheme: dark }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+main { max-width: 68rem; margin: 0 auto; padding-block: 2rem 3rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+       display: flex; flex-direction: column; gap: 2.5rem; }
+h1, h2, h3, h4, p, ol, ul, dl, dd, pre { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, .id, pre, dd { font-family: var(--mono); }
+.eyebrow { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: 2rem; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.lede { font-size: 1.15rem; line-height: 1.45; margin-top: 0.6rem; max-width: 46rem; text-wrap: pretty; }
+.lede.stop { color: var(--stop); background: var(--stop-bg); border-left: 4px solid var(--stop-line); border-radius: 6px; padding: 0.55rem 0.85rem; font-size: 1.05rem; }
+.lede.stop::before { content: "! "; font-weight: 700; } .lede.stop a { color: inherit; }
+.asof { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; max-width: 46rem; }
+.asof code { font-size: 0.92em; }
+h2 { font-size: 1.25rem; letter-spacing: -0.01em; text-wrap: balance; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
+h2 small, h3 small { font-weight: 400; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+h3 small { color: var(--muted); margin-left: 0.35rem; }   /* beside a section title, what the section holds; beside a group, its count */
+.sub { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; max-width: 46rem; }
+section { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.c-act { --fg: var(--act); --bg: var(--act-bg); --line: var(--act-line); } .c-wait { --fg: var(--wait); --bg: var(--wait-bg); --line: var(--wait-line); }
+.c-done { --fg: var(--done); --bg: var(--done-bg); --line: var(--done-line); } .c-stop { --fg: var(--stop); --bg: var(--stop-bg); --line: var(--stop-line); }
+.c-idle { --fg: var(--idle); --bg: var(--idle-bg); --line: var(--rule); }
+
+/* The way of a request */
+.board { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.col { padding: 0.75rem 0.7rem 0.9rem; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; gap: 0.65rem; border-top: 4px solid var(--line); border-left: 1px solid var(--rule); min-width: 0; position: relative; }
+.col:first-child { border-left: 0; }
+.col h3 { font-size: 0.95rem; line-height: 1.25; display: flex; justify-content: space-between; align-items: baseline; gap: 0.4rem; }
+.col h3 b { font-size: 1.35rem; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1; }
+.col h3 b.zero { color: var(--muted); font-weight: 400; }
+.col .by { font-size: 0.74rem; color: var(--muted); margin-top: -0.5rem; } .col .by.stop { color: var(--stop); font-weight: 600; }
+.col + .col::before { content: ""; position: absolute; left: -0.42rem; top: 0.95rem; width: 0.75rem; height: 0.75rem; background: var(--card); border-top: 1px solid var(--rule); border-right: 1px solid var(--rule); transform: rotate(45deg); }
+.chips { display: flex; flex-direction: column; gap: 0.4rem; }
+.chip { display: flex; flex-direction: column; padding: 0.35rem 0.55rem; border-radius: 5px; background: var(--bg); color: var(--fg); text-decoration: none; line-height: 1.3; min-width: 0; }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--fg); }
+.chip b { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
+.chip span { font-size: 0.74rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.chip.c-stop b::before, .pill.c-stop::before { content: "! "; font-weight: 700; }   /* the one alarm is not left to red against green */
+.more { font-size: 0.78rem; color: var(--muted); }
+.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; color: var(--muted); font-size: 0.82rem; }
+.key i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; background: var(--line); margin-right: 0.35rem; vertical-align: -0.05rem; }
+
+/* What waits on someone: one ledger row per request */
+.group { gap: 0.6rem; }
+.group h3 { font-size: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.45rem; }
+.group h3::before { content: ""; width: 0.7rem; height: 0.7rem; border-radius: 2px; background: var(--line); }
+.cards { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.card { min-width: 0; scroll-margin-top: 1rem; border-top: 1px solid var(--rule); }
+.card:first-child { border-top: 0; }
+.card:target, tr:target { box-shadow: inset 0 0 0 2px var(--accent); }
+.flag { background: var(--stop-bg); color: var(--stop); font-weight: 600; font-size: 0.88rem; padding: 0.4rem 1rem; overflow-wrap: anywhere; }
+.row { display: grid; grid-template-columns: 5.5rem minmax(0, 5fr) minmax(0, 7fr); gap: 0.6rem 1.25rem; padding: 0.95rem 1rem 1.05rem; align-items: start; }
+.wait { display: flex; flex-direction: column; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.wait b { font-size: 1.7rem; letter-spacing: -0.02em; }
+.card.recall .wait b { color: var(--stop); }
+.wait span { color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
+.who { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+h4 { font-size: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
+h4 span { font-weight: 400; color: var(--muted); font-size: 0.88rem; margin-left: 0.3rem; }
+.proj { overflow-wrap: anywhere; } .proj span { color: var(--muted); font-size: 0.84rem; margin-left: 0.3rem; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
+.facts { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; } .facts.asked { color: var(--ink); }
+.id { font-weight: 600; font-size: 0.82rem; color: var(--ink); overflow-wrap: anywhere; }
+a.pill { text-decoration: underline; } a.pill:hover { box-shadow: inset 0 0 0 1px var(--fg); }
+.pill { font-size: 0.74rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; color: var(--fg); background: var(--bg); }
+.note { font-size: 0.88rem; color: var(--act); overflow-wrap: anywhere; }
+.note.warn { color: var(--stop); }
+.do { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.do p { overflow-wrap: anywhere; max-width: 40rem; } .do p code { font-size: 0.9em; } .do p.when { color: var(--muted); font-size: 0.8rem; margin-bottom: -0.3rem; } .do p.when + pre { background: none; box-shadow: inset 0 0 0 1px var(--rule); }
+.do .note { margin-bottom: -0.2rem; }
+pre { background: var(--code); border-radius: 5px; padding: 0.5rem 0.7rem; font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 0.8rem; font-size: 0.78rem; }
+dt { color: var(--muted); }
+dd { overflow-wrap: anywhere; }
+.none { color: var(--muted); }
+
+/* Tables */
+.scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { text-align: left; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 0.8rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.n, td.fid { font-variant-numeric: tabular-nums; white-space: nowrap; } td.long { overflow-wrap: anywhere; min-width: 9rem; }
+td.req { min-width: 10rem; } td.req b { display: block; overflow-wrap: anywhere; } td span.s { display: block; color: var(--muted); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+td.out .pill { margin-bottom: 0.15rem; } td code { font-size: 0.92em; } td b.left { color: var(--stop); font-weight: 600; } td span.why { display: block; margin-top: 0.15rem; } .nw { white-space: nowrap; }
+footer { color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--rule); padding-top: 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
+footer p { max-width: 50rem; } footer b { color: var(--ink); font-weight: 600; }
+@media (max-width: 56rem) {
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .board { grid-template-rows: none; }
+  .col { border-left: 4px solid var(--line); border-top: 1px solid var(--rule); grid-row: auto; grid-template-columns: 9.5rem minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0.2rem 0.8rem; align-items: start; padding: 0.6rem 0.7rem; }
+  .col:first-child { border-left: 4px solid var(--line); border-top: 0; }
+  .col + .col::before { display: none; }
+  .col .by { margin-top: 0; grid-column: 1; }
+  .chips { grid-column: 2; grid-row: 1 / span 2; }
+  .row { grid-template-columns: 5.5rem minmax(0, 1fr); }
+  .do { grid-column: 1 / -1; }
+}
+@media (max-width: 40rem) {
+  .row { grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+  .wait { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 0.35rem; }
+}
+@media (max-width: 30rem) {
+  h1 { font-size: 1.6rem; }
+  dl { grid-template-columns: minmax(0, 1fr); gap: 0; } dd { margin-bottom: 0.3rem; }
+}
+@media print { body { background: #fff; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .card, .board, tr { break-inside: avoid; } h2, h3 { break-after: avoid; } }
+@media (max-width: 64rem), print {
+  .rec.scroll { overflow-x: visible; }
+  .rec thead { display: none; }
+  .rec table, .rec tbody, .rec td { display: block; }
+  .rec tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem 1.5rem; padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--rule); } .rec tr:last-child { border-bottom: 0; }
+  .rec td, .rec td.long, .rec td.req { padding: 0; border: 0; min-width: 0; white-space: normal; }
+  .rec td:empty { display: none; }
+  .rec td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: 0.76rem; }
+}
+@media (max-width: 40rem) {
+  .all.scroll { overflow-x: visible; }
+  .all thead { display: none; }
+  .all table, .all tbody, .all td { display: block; }
+  .all tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem 1.5rem; padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--rule); } .all tr:last-child { border-bottom: 0; }
+  .all td, .all td.long, .all td.req { padding: 0; border: 0; min-width: 0; white-space: normal; }
+  .all td:empty { display: none; }
+  .all td[data-l]::before { content: attr(data-l); display: block; color: var(--muted); font-size: 0.76rem; }
+}
+
+
+.sample { border: 1px dashed var(--act-line); background: var(--act-bg); color: var(--ink); border-radius: 0.5rem; padding: 0.6rem 0.85rem; font-size: 0.9rem; max-width: 46rem; }
+</style>
+</head>
+<body>
+<main>
+<p class="sample"><strong>Sample on made-up data.</strong> Every person, project, folder and id on this page is invented. The page itself is what the request tool writes: it was produced by the real commands, run on synthetic test files.</p>
+
+<header>
+<p class="eyebrow">CATSLife methylation · data requests · <span class="nw">2026-12-10</span></p>
+<h1>6 open requests, 1 package to retire</h1>
+<p class="lede stop"><b>To retire:</b> <a href="#req-R2026-002">Sam Patel, R2026-002</a>. Its freeze was withdrawn 7 days ago.</p>
+<p class="lede">Waiting on the data manager: 1 package to retire (7 days), 5 requests (longest 3 days). Waiting on the approver: 1 request (6 days). Oldest open request: <a href="#req-R2026-004">Noor Haddad</a>, opened 9 days ago.</p>
+<p class="asof">Written 2026-12-10 07:43 UTC. Every command rewrites the page; day counts are as of this time.</p>
+</header>
+<section aria-labelledby="way">
+<div><h2 id="way">Where each request is <small>6 open, 3 delivered (1 to retire)</small></h2>
+<p class="sub">Open requests show the days since their last step, delivered ones their delivery date.</p></div>
+<div class="board">
+<div class="col c-act"><h3>To check <b>2</b></h3>
+<p class="by">data manager</p>
+<div class="chips">
+<a class="chip c-act" href="#req-R2026-009"><b>Tess Albright</b> <span>R2026-009 · 2 days</span></a>
+<a class="chip c-act" href="#req-R2026-010"><b>New request</b> <span>R2026-010 · 0 days</span></a>
+</div></div>
+<div class="col c-act"><h3>To send for approval <b>1</b></h3>
+<p class="by">data manager</p>
+<div class="chips">
+<a class="chip c-act" href="#req-R2026-008"><b>Dana Whitfield</b> <span>R2026-008 · 3 days</span></a>
+</div></div>
+<div class="col c-wait"><h3>With the approver <b>1</b></h3>
+<p class="by">approver</p>
+<div class="chips">
+<a class="chip c-wait" href="#req-R2026-004"><b>Noor Haddad</b> <span>R2026-004 · 6 days · Dr. Rowan Ellis</span></a>
+</div></div>
+<div class="col c-act"><h3>To build <b>1</b></h3>
+<p class="by">data manager</p>
+<div class="chips">
+<a class="chip c-act" href="#req-R2026-006"><b>Mina Okafor</b> <span>R2026-006 · 1 day</span></a>
+</div></div>
+<div class="col c-act"><h3>To deliver <b>1</b></h3>
+<p class="by">data manager</p>
+<div class="chips">
+<a class="chip c-act" href="#req-R2026-007"><b>Lena Fischer</b> <span>R2026-007 · 1 day</span></a>
+</div></div>
+<div class="col c-done"><h3>Delivered <b>3</b></h3>
+<p class="by stop">1 to retire</p>
+<div class="chips">
+<a class="chip c-stop" href="#req-R2026-002"><b>Sam Patel</b> <span>R2026-002 · to retire · 7 days</span></a>
+<a class="chip c-done" href="#req-R2026-003"><b>Riley Chen</b> <span>R2026-003 · <span class="nw">2026-12-10</span></span></a>
+<a class="chip c-done" href="#req-R2026-001b"><b>Jordan Lee</b> <span>R2026-001b · <span class="nw">2026-12-05</span></span></a>
+</div></div>
+</div>
+<p class="key"><span class="c-act"><i></i>Waiting on the data manager</span><span class="c-wait"><i></i>Waiting on the approver</span><span class="c-done"><i></i>Delivered</span><span class="c-stop"><i></i>Package to retire: its freeze was withdrawn</span></p>
+<p class="sub">Not on the board: 1 closed without a package, 1 package retired. See <a href="#record">Delivered, retired or closed</a>.</p>
+</section>
+<section aria-labelledby="todo">
+<div><h2 id="todo">Next steps <small>6 open requests, 1 package to retire</small></h2>
+<p class="sub">Longest wait first, after any package to retire. Run the commands from <code>/home/rstudio/project</code>; after editing a request file by hand, run <code>Rscript scripts/requests/request.R list</code> to rewrite this page.</p>
+</div>
+<section class="group c-act"><h3>Waiting on the data manager <small>5 requests, 1 package to retire</small></h3>
+<ul class="cards">
+<li class="card recall" id="req-R2026-002">
+<p class="flag">Built from freeze <span class="nw">2026-11-04</span>, which was withdrawn on <span class="nw">2026-12-03</span>: a sample label was corrected; use freeze <span class="nw">2026-12-03</span></p>
+<div class="row">
+<div class="wait"><b>7</b><span>days since withdrawal</span><span><span class="nw">2026-12-03</span></span></div>
+<div class="who">
+<h4>Sam Patel <span>Sample Institute · lab member</span></h4>
+<p class="proj">Cell composition across two waves <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"> <span class="pill c-stop">To retire</span><span class="id">R2026-002</span></p>
+<p class="facts asked">clocks, cell proportions · 9 arrays · freeze <span class="nw">2026-11-04</span></p>
+<p class="facts">approved by Dr. Rowan Ellis on <span class="nw">2026-11-12</span> · delivered <span class="nw">2026-11-14</span></p>
+</div>
+<div class="do">
+<p>Tell the requester that the freeze was withdrawn. If the package is affected, rebuild it from the current freeze. Then retire this package with a note of what was done (&quot;After a freeze is withdrawn&quot; in <code>scripts/requests/README.md</code>).</p>
+<pre>Rscript scripts/requests/request.R retire R2026-002 &quot;&lt;what was done&gt;&quot;</pre>
+<dl>
+<dt>delivered to</dt><dd>/srv/lab/collab/patel</dd>
+<dt>package</dt><dd>/srv/lab/requests/packages/R2026-002/R2026-002.zip</dd>
+<dt>current freeze</dt><dd>2026-12-03</dd>
+</dl>
+</div>
+</div>
+</li>
+<li class="card" id="req-R2026-008">
+<div class="row">
+<div class="wait"><b>3</b><span>days since checked</span><span><span class="nw">2026-12-07</span></span></div>
+<div class="who">
+<h4>Dana Whitfield <span>Northfield College (example) · outside request</span></h4>
+<p class="proj">Cell proportions in wave 2 <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"><span class="pill c-act">To send for approval</span><span class="id">R2026-008</span></p>
+<p class="facts asked">cell proportions · freeze <span class="nw">2026-12-03</span></p>
+<p class="facts">opened <span class="nw">2026-12-07</span> (3 days ago)</p>
+</div>
+<div class="do">
+<p>Read the check report, starting with the lines marked LOOK. Ask the requester about the 2 listed IDs without a sample; if the list changes, run the check again. Then send the report to the approver and record who it went to.</p>
+<pre>Rscript scripts/requests/request.R sent R2026-008 &quot;&lt;approver&#39;s name&gt;&quot;</pre>
+<dl>
+<dt>check report</dt><dd>/srv/lab/requests/inbox/R2026-008/R2026-008.precheck.caa07f3e5dea.txt</dd>
+<dt>IDs without a sample</dt><dd>/srv/lab/requests/inbox/R2026-008/R2026-008.not_found.txt</dd>
+</dl>
+</div>
+</div>
+</li>
+<li class="card" id="req-R2026-009">
+<div class="row">
+<div class="wait"><b>2</b><span>days since opened</span><span><span class="nw">2026-12-08</span></span></div>
+<div class="who">
+<h4>Tess Albright <span>Example University · outside request</span></h4>
+<p class="proj">Cell composition and BMI <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"><span class="pill c-act">To check</span><span class="id">R2026-009</span></p>
+<p class="facts asked">cell proportions · freeze <span class="nw">2026-12-03</span></p>
+</div>
+<div class="do">
+<p class="note">The request file or one of its lists is incomplete or invalid.</p>
+<p>Run the check and correct what it reports, until it passes. Ask the requester for what is missing.</p>
+<pre>Rscript scripts/requests/request.R check R2026-009</pre>
+<dl>
+<dt>request file</dt><dd>/srv/lab/requests/inbox/R2026-009/request.yml</dd>
+</dl>
+</div>
+</div>
+</li>
+<li class="card" id="req-R2026-006">
+<div class="row">
+<div class="wait"><b>1</b><span>day since approved</span><span><span class="nw">2026-12-09</span></span></div>
+<div class="who">
+<h4>Mina Okafor <span>Sample Institute · lab member</span></h4>
+<p class="proj">Epigenetic clocks and shift work <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"><span class="pill c-act">To build</span><span class="id">R2026-006</span></p>
+<p class="facts asked">clocks · freeze <span class="nw">2026-12-03</span></p>
+<p class="facts">opened <span class="nw">2026-12-05</span> (5 days ago) · approved by Dr. Rowan Ellis on <span class="nw">2026-12-09</span></p>
+</div>
+<div class="do">
+<p>Build the package.</p>
+<pre>Rscript scripts/requests/request.R build R2026-006</pre>
+</div>
+</div>
+</li>
+<li class="card" id="req-R2026-007">
+<div class="row">
+<div class="wait"><b>1</b><span>day since built</span><span><span class="nw">2026-12-09</span></span></div>
+<div class="who">
+<h4>Lena Fischer <span>Sample Institute · lab member</span></h4>
+<p class="proj">Clock acceleration and education <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"><span class="pill c-act">To deliver</span><span class="id">R2026-007</span></p>
+<p class="facts asked">clocks, cell proportions · 9 arrays · freeze <span class="nw">2026-12-03</span></p>
+<p class="facts">opened <span class="nw">2026-12-06</span> (4 days ago) · approved by Dr. Rowan Ellis on <span class="nw">2026-12-08</span> · built <span class="nw">2026-12-09</span></p>
+</div>
+<div class="do">
+<p>Copy the package to the delivery folder, readable by the requester only (step 5 of <code>scripts/requests/README.md</code>). Then record the delivery with the path of the copy.</p>
+<pre>Rscript scripts/requests/request.R delivered R2026-007 /srv/lab/collab/fischer/R2026-007.zip</pre>
+<dl>
+<dt>package</dt><dd>/srv/lab/requests/packages/R2026-007/R2026-007.zip</dd>
+<dt>deliver to</dt><dd>/srv/lab/collab/fischer</dd>
+</dl>
+</div>
+</div>
+</li>
+<li class="card" id="req-R2026-010">
+<div class="row">
+<div class="wait"><b>0</b><span>days since opened</span><span><span class="nw">2026-12-10</span></span></div>
+<div class="who">
+<h4>New request</h4>
+<p class="meta"><span class="pill c-act">To check</span><span class="id">R2026-010</span></p>
+</div>
+<div class="do">
+<p>Fill in the request file and save the lists it names in the same folder. Then run the check and correct what it reports.</p>
+<pre>Rscript scripts/requests/request.R check R2026-010</pre>
+<dl>
+<dt>request file</dt><dd>/srv/lab/requests/inbox/R2026-010/request.yml</dd>
+</dl>
+</div>
+</div>
+</li>
+</ul></section>
+<section class="group c-wait"><h3>Waiting on the approver <small>1 request</small></h3>
+<ul class="cards">
+<li class="card" id="req-R2026-004">
+<div class="row">
+<div class="wait"><b>6</b><span>days since sent</span><span><span class="nw">2026-12-04</span></span></div>
+<div class="who">
+<h4>Noor Haddad <span>Northfield College (example) · outside request</span></h4>
+<p class="proj">Clocks and physical activity <span>investigator Dr. Ana Costa</span></p>
+<p class="meta"><span class="pill c-wait">With the approver</span><span class="id">R2026-004</span></p>
+<p class="facts asked">clocks · freeze <span class="nw">2026-12-03</span></p>
+<p class="facts">opened <span class="nw">2026-12-01</span> (9 days ago) · report sent <span class="nw">2026-12-04</span> to Dr. Rowan Ellis</p>
+</div>
+<div class="do">
+<p>Waiting for Dr. Rowan Ellis to approve or decline. If approved: enter the approver&#39;s name, the approval date and the approval code in the request file, then build. If declined: close the request with the reason.</p>
+<p class="when">If approved</p><pre>Rscript scripts/requests/request.R build R2026-004</pre>
+<p class="when">If declined</p><pre>Rscript scripts/requests/request.R close R2026-004 &quot;&lt;reason&gt;&quot;</pre>
+<dl>
+<dt>check report</dt><dd>/srv/lab/requests/inbox/R2026-004/R2026-004.precheck.cb96310ebb9d.txt</dd>
+<dt>request file</dt><dd>/srv/lab/requests/inbox/R2026-004/request.yml</dd>
+<dt>approval code</dt><dd>cb96310ebb9d</dd>
+</dl>
+</div>
+</div>
+</li>
+</ul></section>
+</section>
+<section aria-labelledby="record">
+<div><h2 id="record">Delivered, retired or closed <small>3 delivered (1 to retire), 1 retired, 1 closed</small></h2>
+<p class="sub">Newest first.</p>
+</div>
+<div class="scroll all rec"><table>
+<thead><tr><th scope="col">Requester</th><th scope="col">Project</th><th scope="col">Outcome</th><th scope="col">Package</th><th scope="col">Delivery folder, or reason</th><th scope="col">Approved by</th></tr></thead>
+<tbody>
+<tr id="req-R2026-003"><td class="req"><b>Riley Chen</b><span class="id">R2026-003</span><span class="s">Example University · outside request</span></td><td class="long" data-l="Project">Repeat-element methylation and age</td><td class="out" data-l="Outcome"><span class="pill c-done">Delivered</span><span class="s">2026-12-10</span></td><td class="long" data-l="Package">clocks, methylation at a CpG list<span class="s">9 arrays · freeze <span class="nw">2026-12-03</span></span></td><td class="long" data-l="Delivery folder, or reason"><code>/srv/lab/collab/chen</code></td><td data-l="Approved by">Dr. Rowan Ellis<span class="s">2026-12-10</span></td></tr>
+<tr id="req-R2026-005"><td class="req"><b>Kai Moreno</b><span class="id">R2026-005</span><span class="s">Northfield College (example) · outside request</span></td><td class="long" data-l="Project">Whole-array screen for smoking loci</td><td class="out" data-l="Outcome"><span class="pill c-idle">Closed</span><span class="s">2026-12-06</span></td><td class="long" data-l="Package"><span class="s">no package</span></td><td class="long" data-l="Delivery folder, or reason"><span class="why">whole array: referred to the PI on <span class="nw">2026-12-06</span></span></td><td data-l="Approved by"></td></tr>
+<tr id="req-R2026-001"><td class="req"><b>Jordan Lee</b><span class="id">R2026-001</span><span class="s">Example University · outside request</span></td><td class="long" data-l="Project">Epigenetic age and sleep in midlife twins</td><td class="out" data-l="Outcome"><span class="pill c-idle">Retired</span><span class="s">2026-12-06</span></td><td class="long" data-l="Package">clocks<span class="s">9 arrays · freeze <span class="nw">2026-11-04</span>, since withdrawn</span></td><td class="long" data-l="Delivery folder, or reason"><code>/srv/lab/collab/lee</code> on <span class="nw">2026-11-08</span><span class="why">Retired: told J. Lee on <span class="nw">2026-12-05</span>; replaced by R2026-001b</span></td><td data-l="Approved by">Dr. Rowan Ellis<span class="s">2026-11-07</span></td></tr>
+<tr id="req-R2026-001b"><td class="req"><b>Jordan Lee</b><span class="id">R2026-001b</span><span class="s">Example University · outside request</span></td><td class="long" data-l="Project">Epigenetic age and sleep in midlife twins</td><td class="out" data-l="Outcome"><span class="pill c-done">Delivered</span><span class="s">2026-12-05</span></td><td class="long" data-l="Package">clocks<span class="s">9 arrays · freeze <span class="nw">2026-12-03</span></span></td><td class="long" data-l="Delivery folder, or reason"><code>/srv/lab/collab/lee</code></td><td data-l="Approved by">Dr. Rowan Ellis<span class="s">2026-12-05</span></td></tr>
+<tr id="rec-R2026-002"><td class="req"><b>Sam Patel</b><span class="id">R2026-002</span><span class="s">Sample Institute · lab member</span></td><td class="long" data-l="Project">Cell composition across two waves</td><td class="out" data-l="Outcome"><span class="pill c-done">Delivered</span> <a class="pill c-stop" href="#req-R2026-002">To retire</a><span class="s">2026-11-14</span></td><td class="long" data-l="Package">clocks, cell proportions<span class="s">9 arrays · freeze <span class="nw">2026-11-04</span></span></td><td class="long" data-l="Delivery folder, or reason"><code>/srv/lab/collab/patel</code></td><td data-l="Approved by">Dr. Rowan Ellis<span class="s">2026-11-12</span></td></tr>
+</tbody></table></div>
+</section>
+<section aria-labelledby="freezes">
+<div><h2 id="freezes">Data freezes <small>2026-12-03 is current, 1 withdrawn</small></h2>
+<p class="sub">A freeze is a dated, read-only copy of one finished pipeline run. Every package is built from one.</p></div>
+<div class="scroll all"><table>
+<thead><tr><th scope="col">Freeze</th><th scope="col">State</th><th scope="col">Packages built from it</th></tr></thead>
+<tbody>
+<tr><td class="fid"><span class="id">2026-12-03</span></td><td class="long" data-l="State"><span class="pill c-done">Current</span></td><td class="n" data-l="Packages built from it">3</td></tr>
+<tr><td class="fid"><span class="id">2026-11-04</span></td><td class="long" data-l="State"><span class="pill c-stop">Withdrawn</span> <span class="nw">2026-12-03</span> by rstudio: a sample label was corrected; use freeze <span class="nw">2026-12-03</span></td><td class="n" data-l="Packages built from it">2 <b class="left">(1 to retire)</b></td></tr>
+<tr><td class="fid"><span class="id">2026-09-16</span></td><td class="long" data-l="State"><span class="pill c-idle">Superseded</span></td><td class="n" data-l="Packages built from it">0</td></tr>
+</tbody></table></div>
+</section>
+<footer>
+<p><b>Days.</b> Counted from the request's last step, named under each number, on the server's calendar. A request edited after its check counts from the day it was opened.</p>
+<p><b>Terms.</b> Closed: a request that got no package. Retired: a package that must no longer be used. Withdrawn: a freeze replaced after a correction; packages built from it must be retired. Superseded: an older freeze; its packages stay valid.</p>
+<p><b>Packages.</b> Every package also holds its sample table.</p>
+<p><b>What this page holds.</b> Names of requesters, institutions, projects and approvers; delivery folders and file paths on the server; array counts; the notes typed when a request is closed, a package retired or a freeze withdrawn; the account that withdrew a freeze. No participant or sample ID.</p>
+<p><b>Sharing.</b> Copying this page off the lab server is the PI's decision, as for any file in the requests folder.</p>
+</footer>
+</main>
+</body>
+</html>
